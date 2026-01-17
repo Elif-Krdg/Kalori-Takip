@@ -1,0 +1,29 @@
+{% extends "layout.html" %}
+
+{% block page_title %}Ana Sayfa{% endblock %}
+
+{% block main_content %}
+<div class="main-content">
+    <h2 class="section-title">Günlük Kalori Hedefi</h2>
+    <div class="stats-grid">
+        <div class="stat-card">
+            <h3>Hedef Kalori</h3>
+            <div class="stat-value">{{ hedef_kalori|int }} kcal</div>
+        </div>
+    </div>
+
+    <h2 class="section-title">Haftalık Kalori Durumu</h2>
+    <div class="chart-container">
+        <canvas id="kaloriChart"></canvas>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const kaloriVerileri = {{ kalori_verileri|safe }};
+        initKaloriChart('kaloriChart', kaloriVerileri);
+    });
+</script>
+{% endblock %}

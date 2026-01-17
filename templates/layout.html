@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}{% block page_title %}Ana Sayfa{% endblock %} - Kalori Takip{% endblock %}
+
+{% block content %}
+<div class="main-container">
+    <!-- Sidebar -->
+    <div class="sidebar">
+        <div class="sidebar-logo">🍎 Kalori Takip</div>
+        <ul class="sidebar-menu">
+            <li><a href="{{ url_for('ana_sayfa') }}" class="{% if request.endpoint == 'ana_sayfa' %}active{% endif %}">🏠 Ana Sayfa</a></li>
+            <li><a href="{{ url_for('besinler') }}" class="{% if request.endpoint == 'besinler' %}active{% endif %}">🍽️ Besinler</a></li>
+            <li><a href="{{ url_for('gunluk_takip') }}" class="{% if request.endpoint == 'gunluk_takip' %}active{% endif %}">📊 Günlük Takip</a></li>
+            <li><a href="{{ url_for('profil') }}" class="{% if request.endpoint == 'profil' %}active{% endif %}">👤 Profil</a></li>
+            <li><a href="{{ url_for('logout') }}" class="logout-btn">🚪 Çıkış Yap</a></li>
+        </ul>
+    </div>
+
+    <!-- Content Area -->
+    <div class="content-area">
+        <!-- Top Bar -->
+        <div class="top-bar">
+            <div class="page-title">
+                {%- if request.endpoint == 'ana_sayfa' -%}
+                    Ana Sayfa
+                {%- elif request.endpoint == 'besinler' -%}
+                    Besinler
+                {%- elif request.endpoint == 'gunluk_takip' -%}
+                    Günlük Takip
+                {%- elif request.endpoint == 'profil' -%}
+                    Profil
+                {%- else -%}
+                    Ana Sayfa
+                {%- endif -%}
+            </div>
+            <div class="user-info">👤 {{ session.get('ad', '') }} {{ session.get('soyad', '') }}</div>
+        </div>
+
+        <!-- Main Content -->
+        {% block main_content %}{% endblock %}
+    </div>
+</div>
+{% endblock %}

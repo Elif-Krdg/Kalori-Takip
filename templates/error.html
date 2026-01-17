@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Hata - Kalori Takip{% endblock %}
+
+{% block content %}
+<div class="auth-container">
+    <div class="auth-box">
+        <h1>⚠️ Hata</h1>
+        <div class="error-message">{{ error }}</div>
+        <div style="margin-top: 20px; text-align: center;">
+            <a href="{{ url_for('login') }}" class="btn">Giriş Sayfasına Dön</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

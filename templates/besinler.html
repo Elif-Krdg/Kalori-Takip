@@ -1,0 +1,96 @@
+{% extends "layout.html" %}
+
+{% block page_title %}Besinler{% endblock %}
+
+{% block main_content %}
+<div class="main-content">
+    <!-- Besin Ekle -->
+    <div class="card">
+        <h3 class="card-title">🍽️ Besin Ekle</h3>
+        <div class="input-group">
+            <input type="text" id="besin-input" placeholder="Besin adı yazın..." oninput="besinAra(this)">
+        </div>
+        <div id="besin-arama-sonuclari" class="search-results"></div>
+        <div class="input-group" style="margin-top: 15px;">
+            <input type="number" id="besin-gram" placeholder="Gram miktarı" step="0.01" min="0">
+            <button class="btn-small" onclick="besinEkle()">Ekle</button>
+        </div>
+        <div style="margin-top: 10px;">
+            <button class="btn-small" onclick="if(secilenBesinId) favoriEkle(secilenBesinId); else alert('Önce bir besin seçin');">⭐ Favorilere Ekle</button>
+        </div>
+    </div>
+
+    <!-- Bugün Yediklerim -->
+    <div class="card">
+        <h3 class="card-title">📋 Bugün Yediklerim</h3>
+        {% if bugun_yediklerim %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Besin</th>
+                    <th>Gram</th>
+                    <th>Kalori</th>
+                    <th>İşlem</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for besin in bugun_yediklerim %}
+                <tr>
+                    <td>{{ besin.besin_adi }}</td>
+                    <td>{{ besin.gram|int }}g</td>
+                    <td>{{ besin.kalori|int }} kcal</td>
+                    <td>
+                        <button class="btn-small btn-danger" onclick="besinKayitSil({{ besin.kayit_id }})">Sil</button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr style="background: #f5f5f5; font-weight: bold;">
+                    <td colspan="2">Toplam</td>
+                    <td>{{ toplam_kalori|int }} kcal</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+        {% else %}
+        <div class="empty-state">
+            <div class="empty-state-icon">🍽️</div>
+            <p>Henüz bugün besin eklenmemiş</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Favori Besinler -->
+    <div class="card">
+        <h3 class="card-title">⭐ Favori Besinler</h3>
+        {% if favori_besinler %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Besin</th>
+                    <th>100g Kalori</th>
+                    <th>İşlem</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for favori in favori_besinler %}
+                <tr>
+                    <td>{{ favori.besin_adi }}</td>
+                    <td>{{ favori.kalori_100gram|int }} kcal</td>
+                    <td>
+                        <button class="btn-small btn-danger" onclick="favoriSil({{ favori.favori_id }})">Sil</button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">
+            <div class="empty-state-icon">⭐</div>
+            <p>Henüz favori besin eklenmemiş</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

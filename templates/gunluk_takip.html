@@ -1,0 +1,95 @@
+{% extends "layout.html" %}
+
+{% block page_title %}Günlük Takip{% endblock %}
+
+{% block main_content %}
+<div class="main-content">
+    <!-- Hedef Kalori -->
+    <div class="card">
+        <h3 class="card-title">🎯 Günlük Hedef Kalori</h3>
+        <div class="input-group">
+            <input type="number" id="hedef-kalori-input" value="{{ hedef_kalori|int }}" placeholder="Hedef kalori" min="0">
+            <button class="btn-small" onclick="hedefKaloriGuncelle()">Güncelle</button>
+        </div>
+    </div>
+
+    <!-- Bugünkü Durum -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <h3>Hedeflenen Kalori</h3>
+            <div class="stat-value">{{ hedef_kalori|int }} kcal</div>
+        </div>
+        <div class="stat-card" style="background: linear-gradient(135deg, #4ecdc4 0%, #44a08d 100%);">
+            <h3>Alınan Kalori</h3>
+            <div class="stat-value">{{ alinan_kalori|int }} kcal</div>
+        </div>
+        <div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+            <h3>Harcanan Kalori</h3>
+            <div class="stat-value">{{ toplam_harcanan|int }} kcal</div>
+        </div>
+        <div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+            <h3>Net Kalori</h3>
+            <div class="stat-value">{{ (alinan_kalori - toplam_harcanan)|int }} kcal</div>
+        </div>
+    </div>
+
+    <!-- Aktiviteler -->
+    <div class="card">
+        <h3 class="card-title">🏃 Aktiviteler</h3>
+        <div class="input-group">
+            <select id="aktivite-select">
+                <option value="">Aktivite Seçin</option>
+            </select>
+            <input type="number" id="aktivite-sure" placeholder="Süre (dakika)" step="0.01" min="0">
+            <button class="btn-small" onclick="aktiviteEkle()">Ekle</button>
+        </div>
+
+        {% if aktiviteler %}
+        <table class="table" style="margin-top: 20px;">
+            <thead>
+                <tr>
+                    <th>Aktivite</th>
+                    <th>Süre (dk)</th>
+                    <th>Harcanan Kalori</th>
+                    <th>İşlem</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for aktivite in aktiviteler %}
+                <tr>
+                    <td>{{ aktivite.aktivite_adi }}</td>
+                    <td>{{ aktivite.sure|int }} dk</td>
+                    <td>{{ aktivite.harcanan_kalori|int }} kcal</td>
+                    <td>
+                        <button class="btn-small btn-danger" onclick="aktiviteKayitSil({{ aktivite.kayit_id }})">Sil</button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">
+            <div class="empty-state-icon">🏃</div>
+            <p>Henüz bugün aktivite eklenmemiş</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Haftalık Harcanan Kalori Grafiği -->
+    <div class="card">
+        <h3 class="card-title">📈 Haftalık Harcanan Kalori</h3>
+        <div class="chart-container">
+            <canvas id="harcananChart"></canvas>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const harcananVerileri = {{ harcanan_verileri|safe }};
+        initHarcananChart('harcananChart', harcananVerileri);
+    });
+</script>
+{% endblock %}

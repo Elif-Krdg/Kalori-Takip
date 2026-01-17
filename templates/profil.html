@@ -1,0 +1,43 @@
+{% extends "layout.html" %}
+
+{% block page_title %}Profil{% endblock %}
+
+{% block main_content %}
+<div class="main-content">
+    <div class="card">
+        <h3 class="card-title">👤 Profil Bilgileri</h3>
+        <form onsubmit="event.preventDefault(); profilGuncelle();">
+            <div class="form-group">
+                <label for="profil-kullanici-adi">Kullanıcı Adı</label>
+                <input type="text" id="profil-kullanici-adi" value="{{ kullanici_adi }}" disabled>
+                <small style="color: #999;">Kullanıcı adı değiştirilemez</small>
+            </div>
+            <div class="form-group">
+                <label for="profil-mail">E-posta</label>
+                <input type="email" id="profil-mail" value="{{ mail }}" required>
+            </div>
+            <div class="form-group">
+                <label for="profil-boy">Boy (cm)</label>
+                <input type="number" id="profil-boy" value="{{ boy }}" step="0.01" min="0" required>
+            </div>
+            <div class="form-group">
+                <label for="profil-kilo">Kilo (kg)</label>
+                <input type="number" id="profil-kilo" value="{{ kilo }}" step="0.01" min="0" required>
+            </div>
+            <div class="form-group">
+                <label for="profil-yas">Yaş</label>
+                <input type="number" id="profil-yas" value="{{ yas }}" min="0" max="150" required>
+            </div>
+            <div class="form-group">
+                <label for="profil-sifre">Yeni Şifre (Opsiyonel)</label>
+                <input type="password" id="profil-sifre" placeholder="Değiştirmek istemiyorsanız boş bırakın">
+            </div>
+            <div class="form-group">
+                <label for="profil-sifre-tekrar">Yeni Şifre Tekrar</label>
+                <input type="password" id="profil-sifre-tekrar" placeholder="Yeni şifre girildiyse tekrar girin">
+            </div>
+            <button type="submit" class="btn">Güncelle</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
