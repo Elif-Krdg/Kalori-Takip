@@ -1,0 +1,34 @@
+{% extends "layout.html" %}
+
+{% block page_title %}Yönetim Paneli{% endblock %}
+
+{% block main_content %}
+<div class="main-content">
+    <div class="card">
+        <h3 class="card-title">⚙️ Kullanıcı Yönetimi (Admin - DCL)</h3>
+        <p class="text-muted">Bu sayfa yalnızca Admin rolündeki kullanıcılara açıktır.</p>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Kullanıcı Adı</th>
+                    <th>E-posta</th>
+                    <th>Rol</th>
+                    <th>Kayıt Tarihi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in kullanicilar %}
+                <tr>
+                    <td>{{ u.id }}</td>
+                    <td>{{ u.kullanici_adi }}</td>
+                    <td>{{ u.mail }}</td>
+                    <td>{{ u.rol }}</td>
+                    <td>{{ u.kayit.strftime('%d.%m.%Y') if u.kayit else '-' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

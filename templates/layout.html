@@ -11,7 +11,11 @@
             <li><a href="{{ url_for('ana_sayfa') }}" class="{% if request.endpoint == 'ana_sayfa' %}active{% endif %}">🏠 Ana Sayfa</a></li>
             <li><a href="{{ url_for('besinler') }}" class="{% if request.endpoint == 'besinler' %}active{% endif %}">🍽️ Besinler</a></li>
             <li><a href="{{ url_for('gunluk_takip') }}" class="{% if request.endpoint == 'gunluk_takip' %}active{% endif %}">📊 Günlük Takip</a></li>
+            <li><a href="{{ url_for('diyet_listesi') }}" class="{% if request.endpoint in ('diyet_listesi', 'diyet_detay') %}active{% endif %}">🥗 Diyet Listem</a></li>
             <li><a href="{{ url_for('profil') }}" class="{% if request.endpoint == 'profil' %}active{% endif %}">👤 Profil</a></li>
+            {% if session.get('rol_adi') == 'Admin' %}
+            <li><a href="{{ url_for('admin_panel') }}" class="{% if request.endpoint == 'admin_panel' %}active{% endif %}">⚙️ Yönetim</a></li>
+            {% endif %}
             <li><a href="{{ url_for('logout') }}" class="logout-btn">🚪 Çıkış Yap</a></li>
         </ul>
     </div>
@@ -29,6 +33,10 @@
                     Günlük Takip
                 {%- elif request.endpoint == 'profil' -%}
                     Profil
+                {%- elif request.endpoint in ('diyet_listesi', 'diyet_detay') -%}
+                    Diyet Listem
+                {%- elif request.endpoint == 'admin_panel' -%}
+                    Yönetim
                 {%- else -%}
                     Ana Sayfa
                 {%- endif -%}

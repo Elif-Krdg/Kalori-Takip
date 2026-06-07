@@ -405,3 +405,33 @@ body {
     font-size: 48px;
     margin-bottom: 10px;
 }
+
+.text-muted {
+    color: #888;
+    font-size: 14px;
+}
+
+.diyet-list-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+}
+
+.diyet-list-card {
+    background: #faf8fc;
+    border: 1px solid #e8dff0;
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.diyet-list-card h4 {
+    margin: 0 0 8px 0;
+    color: #5a3d6b;
+}
+
+.btn-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+}

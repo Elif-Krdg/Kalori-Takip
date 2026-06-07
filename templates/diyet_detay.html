@@ -1,0 +1,153 @@
+{% extends "layout.html" %}
+
+{% block page_title %}{{ liste.liste_adi }}{% endblock %}
+
+{% block main_content %}
+<div class="main-content">
+    <div class="card">
+        <h3 class="card-title">🥗 {{ liste.liste_adi }}</h3>
+        {% if liste.aciklama %}<p class="text-muted">{{ liste.aciklama }}</p>{% endif %}
+        <p><strong>Plan toplamı:</strong> {{ toplam_kalori|int }} kcal</p>
+        <a href="{{ url_for('diyet_listesi') }}" class="btn-small">← Listelere Dön</a>
+    </div>
+
+    <div class="card" style="margin-top: 20px;">
+        <h3 class="card-title">➕ Öğüne Besin Ekle</h3>
+        <div class="input-group">
+            <select id="ogun-tipi">
+                <option value="Kahvalti">Kahvaltı</option>
+                <option value="Ogle">Öğle Yemeği</option>
+                <option value="Aksam">Akşam Yemeği</option>
+                <option value="AraOgun">Ara Öğün</option>
+            </select>
+        </div>
+        <div class="input-group" style="margin-top: 10px;">
+            <input type="text" id="besin-input-diyet" placeholder="Besin adı yazın..." oninput="besinAraDiyet(this)">
+        </div>
+        <div id="besin-arama-diyet" class="search-results"></div>
+        <div class="input-group" style="margin-top: 10px;">
+            <input type="number" id="diyet-gram" placeholder="Gram" step="0.01" min="0">
+            <input type="number" id="diyet-kalori" placeholder="Kalori (otomatik)" step="0.01" min="0">
+            <button class="btn-small" onclick="diyetOgunEkle()">Öğüne Ekle</button>
+        </div>
+    </div>
+
+    {% for ogun_adi, ogun_key in ogunler %}
+    <div class="card" style="margin-top: 15px;">
+        <h3 class="card-title">{{ ogun_adi }}</h3>
+        {% set ogun_detay = ogun_gruplari.get(ogun_key, []) %}
+        {% if ogun_detay %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Besin</th>
+                    <th>Gram</th>
+                    <th>Kalori</th>
+                    <th>İşlem</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in ogun_detay %}
+                <tr>
+                    <td>{{ d.besin_adi }}</td>
+                    <td>{{ d.gram|int }}g</td>
+                    <td>{{ d.kalori|int }} kcal</td>
+                    <td>
+                        <button class="btn-small btn-danger" onclick="diyetDetaySil({{ d.detay_id }})">Sil</button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr style="background:#f5f5f5;font-weight:bold;">
+                    <td colspan="2">Öğün toplamı</td>
+                    <td>{{ ogun_toplamlari.get(ogun_key, 0)|int }} kcal</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+        {% else %}
+        <p class="text-muted">Bu öğünde henüz besin yok.</p>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const diyetId = {{ liste.diyet_id }};
+let secilenBesinIdDiyet = null;
+let secilenBesinKaloriDiyet = 0;
+
+function besinAraDiyet(input) {
+    const arama = input.value.trim();
+    const sonucDiv = document.getElementById('besin-arama-diyet');
+    if (arama.length < 2) { sonucDiv.innerHTML = ''; return; }
+    fetch('/api/besin_ara', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ arama: arama })
+    }).then(r => r.json()).then(data => {
+        sonucDiv.innerHTML = '';
+        (data || []).forEach(b => {
+            const div = document.createElement('div');
+            div.className = 'search-result-item';
+            div.textContent = `${b.besin_adi} (${b.kalori_100gram} kcal/100g)`;
+            div.onclick = () => {
+                secilenBesinIdDiyet = b.besin_id;
+                secilenBesinKaloriDiyet = b.kalori_100gram;
+                input.value = b.besin_adi;
+                sonucDiv.innerHTML = '';
+                hesaplaDiyetKalori();
+            };
+            sonucDiv.appendChild(div);
+        });
+    });
+}
+
+function hesaplaDiyetKalori() {
+    const gram = parseFloat(document.getElementById('diyet-gram').value) || 0;
+    if (secilenBesinKaloriDiyet && gram > 0) {
+        document.getElementById('diyet-kalori').value = Math.round((secilenBesinKaloriDiyet * gram) / 100);
+    }
+}
+document.getElementById('diyet-gram').addEventListener('input', hesaplaDiyetKalori);
+
+async function diyetOgunEkle() {
+    const ogunTipi = document.getElementById('ogun-tipi').value;
+    const besinAdi = document.getElementById('besin-input-diyet').value.trim();
+    const gram = parseFloat(document.getElementById('diyet-gram').value);
+    let kalori = parseFloat(document.getElementById('diyet-kalori').value);
+    if (!besinAdi || !gram || gram <= 0) { alert('Besin adı ve gram girin'); return; }
+    if (!kalori || kalori < 0) kalori = 0;
+    const res = await fetch('/api/diyet_ogun_ekle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            diyet_id: diyetId,
+            ogun_tipi: ogunTipi,
+            besin_id: secilenBesinIdDiyet,
+            besin_adi: besinAdi,
+            gram: gram,
+            kalori: kalori
+        })
+    });
+    const data = await res.json();
+    if (data.success) location.reload();
+    else alert(data.error || 'Hata oluştu');
+}
+
+async function diyetDetaySil(detayId) {
+    if (!confirm('Bu öğeyi silmek istiyor musunuz?')) return;
+    const res = await fetch('/api/diyet_ogun_sil', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ detay_id: detayId })
+    });
+    const data = await res.json();
+    if (data.success) location.reload();
+    else alert(data.error || 'Hata oluştu');
+}
+</script>
+{% endblock %}

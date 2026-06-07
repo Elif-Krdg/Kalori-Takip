@@ -1,5 +1,6 @@
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
 from flask_bcrypt import Bcrypt
+from functools import wraps
 import pyodbc
 from datetime import datetime, timedelta
 import json
@@ -34,6 +35,70 @@ def get_db_connection():
         traceback.print_exc()
         return None
 
+
+def login_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if 'user_id' not in session:
+            return redirect(url_for('login'))
+        return f(*args, **kwargs)
+    return decorated
+
+
+def admin_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if 'user_id' not in session:
+            return redirect(url_for('login'))
+        if session.get('rol_adi') != 'Admin':
+            return render_template('error.html', error='Bu sayfaya erişim yetkiniz yok.')
+        return f(*args, **kwargs)
+    return decorated
+
+
+def kullanici_yetkisi_var(yetki_kodu):
+    """RolYetkileri tablosundan yetki kontrolü (DCL uygulama katmanı)."""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT 1 FROM RolYetkileri ry
+            INNER JOIN Yetkiler y ON ry.YetkiID = y.YetkiID
+            WHERE ry.RolID = ? AND y.YetkiKodu = ?
+        """, (session.get('rol_id', 2), yetki_kodu))
+        ok = cursor.fetchone() is not None
+        conn.close()
+        return ok
+    except Exception:
+        if conn:
+            conn.close()
+        return yetki_kodu in ('DIYET_YONET', 'GUNLUK_TAKIP')
+
+
+def _sp_besin_ekle(conn, kullanici_id, besin_id, gram):
+    """Stored procedure ile besin ekle (TCL + trigger destekli)."""
+    cursor = conn.cursor()
+    kayit_id = cursor.execute("""
+        DECLARE @KayitID INT, @ToplamKalori DECIMAL(8,2);
+        EXEC dbo.sp_BesinEkle @KullaniciID=?, @BesinID=?, @Gram=?,
+            @KayitID=@KayitID OUTPUT, @ToplamKalori=@ToplamKalori OUTPUT;
+        SELECT @KayitID, @ToplamKalori;
+    """, (kullanici_id, besin_id, gram)).fetchone()
+    return float(kayit_id[1]) if kayit_id else 0
+
+
+def _sp_besin_kayit_sil(conn, kayit_id, kullanici_id):
+    cursor = conn.cursor()
+    row = cursor.execute("""
+        DECLARE @Basarili BIT;
+        EXEC dbo.sp_BesinKayitSil @KayitID=?, @KullaniciID=?, @Basarili=@Basarili OUTPUT;
+        SELECT @Basarili;
+    """, (kayit_id, kullanici_id)).fetchone()
+    return bool(row and row[0])
+
+
 @app.route('/')
 def index():
     if 'user_id' not in session:
@@ -55,7 +120,13 @@ def login():
         
         try:
             cursor = conn.cursor()
-            cursor.execute("SELECT KullaniciID, Sifre, Ad, Soyad FROM Kullanicilar WHERE KullaniciAdi = ?", (kullanici_adi,))
+            cursor.execute("""
+                SELECT k.KullaniciID, k.Sifre, k.Ad, k.Soyad,
+                       ISNULL(k.RolID, 2), ISNULL(r.RolAdi, N'Kullanici')
+                FROM Kullanicilar k
+                LEFT JOIN Roller r ON k.RolID = r.RolID
+                WHERE k.KullaniciAdi = ?
+            """, (kullanici_adi,))
             user = cursor.fetchone()
             conn.close()
             
@@ -65,6 +136,8 @@ def login():
                     session['kullanici_adi'] = kullanici_adi
                     session['ad'] = user[2] if user[2] else ''
                     session['soyad'] = user[3] if user[3] else ''
+                    session['rol_id'] = int(user[4]) if user[4] else 2
+                    session['rol_adi'] = user[5] if user[5] else 'Kullanici'
                     return redirect(url_for('ana_sayfa'))
                 else:
                     return render_template('login.html', error='Kullanıcı adı veya şifre hatalı!')
@@ -149,9 +222,9 @@ def register():
                 
                 # Kullanıcı ekle - OUTPUT INSERTED kullanarak ID'yi al
                 cursor.execute("""
-                    INSERT INTO Kullanicilar (Ad, Soyad, KullaniciAdi, Mail, Boy, Kilo, Cinsiyet, Yas, Sifre, KayitTarihi)
+                    INSERT INTO Kullanicilar (Ad, Soyad, KullaniciAdi, Mail, Boy, Kilo, Cinsiyet, Yas, Sifre, KayitTarihi, RolID)
                     OUTPUT INSERTED.KullaniciID
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)
                 """, (ad, soyad, kullanici_adi, mail, boy, kilo, cinsiyet, yas, hashed_password, datetime.now()))
                 
                 result = cursor.fetchone()
@@ -226,9 +299,23 @@ def ana_sayfa():
             print(f"Hedef kalori hatası: {e}")
             hedef_kalori = 2000
         
-        # Son 7 günün kalori verileri
+        # Son 7 günün kalori verileri (VIEW üzerinden)
         kalori_verileri = []
         try:
+            cursor.execute("""
+                SELECT Tarih, ToplamAlinanKalori
+                FROM dbo.vw_GunlukKaloriOzeti
+                WHERE KullaniciID = ? AND Tarih >= DATEADD(day, -7, CAST(GETDATE() AS DATE))
+                ORDER BY Tarih
+            """, (user_id,))
+            
+            for row in cursor.fetchall():
+                kalori_verileri.append({
+                    'tarih': row[0].strftime('%Y-%m-%d') if hasattr(row[0], 'strftime') else str(row[0]),
+                    'kalori': float(row[1]) if row[1] else 0
+                })
+        except Exception as e:
+            print(f"Kalori verileri hatası (VIEW): {e}")
             cursor.execute("""
                 SELECT CAST(Tarih AS DATE) as Tarih, SUM(ToplamKalori) as ToplamKalori
                 FROM GunlukKaloriKayitlari
@@ -236,14 +323,11 @@ def ana_sayfa():
                 GROUP BY CAST(Tarih AS DATE)
                 ORDER BY Tarih
             """, (user_id,))
-            
             for row in cursor.fetchall():
                 kalori_verileri.append({
                     'tarih': row[0].strftime('%Y-%m-%d'),
                     'kalori': float(row[1]) if row[1] else 0
                 })
-        except Exception as e:
-            print(f"Kalori verileri hatası: {e}")
         
         # Verileri topladık, şimdi bağlantıyı kapat
         if cursor:
@@ -436,39 +520,31 @@ def besin_ekle():
         
         try:
             cursor = conn.cursor()
-            
-            # Besin bilgilerini al
-            cursor.execute("SELECT Kalori100Gram FROM Besinler WHERE BesinID = ?", (besin_id,))
-            besin = cursor.fetchone()
-            
-            if not besin:
+            cursor.execute("SELECT BesinID FROM Besinler WHERE BesinID = ?", (besin_id,))
+            if not cursor.fetchone():
                 conn.close()
                 return jsonify({'error': 'Besin bulunamadı'}), 404
-            
-            # Decimal'ı float'a çevir
-            kalori_100gram = float(besin[0])
-            toplam_kalori = (kalori_100gram * gram) / 100
-            
-            # Günlük kayda ekle
-            cursor.execute("""
-                INSERT INTO GunlukBesinKayitlari (KullaniciID, BesinID, Gram, ToplamKalori, Tarih)
-                VALUES (?, ?, ?, ?, ?)
-            """, (session['user_id'], besin_id, gram, toplam_kalori, datetime.now()))
-            
-            # Günlük kalori kaydına ekle
-            cursor.execute("""
-                INSERT INTO GunlukKaloriKayitlari (KullaniciID, ToplamKalori, Tarih)
-                VALUES (?, ?, ?)
-            """, (session['user_id'], toplam_kalori, datetime.now()))
-            
+
+            try:
+                toplam_kalori = _sp_besin_ekle(conn, session['user_id'], besin_id, gram)
+            except pyodbc.Error:
+                kalori_row = cursor.execute(
+                    "SELECT dbo.fn_KaloriHesapla(?, ?)", (besin_id, gram)
+                ).fetchone()
+                toplam_kalori = float(kalori_row[0]) if kalori_row else 0
+                cursor.execute("""
+                    INSERT INTO GunlukBesinKayitlari (KullaniciID, BesinID, Gram, ToplamKalori, Tarih)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (session['user_id'], besin_id, gram, toplam_kalori, datetime.now()))
+
             conn.commit()
             conn.close()
-            
+
             try:
-                log_action('BESIN_EKLE', session['user_id'], f'Besin eklendi: {besin_id}, {gram}g')
-            except:
+                log_action('BESIN_EKLE', session['user_id'], f'Besin eklendi (SP): {besin_id}, {gram}g')
+            except Exception:
                 pass
-            
+
             return jsonify({'success': True, 'kalori': toplam_kalori})
         except Exception as e:
             if conn:
@@ -542,24 +618,25 @@ def besin_kayit_sil():
     
     conn = get_db_connection()
     if conn:
-        cursor = conn.cursor()
-        
-        # Kaydı al
-        cursor.execute("SELECT ToplamKalori FROM GunlukBesinKayitlari WHERE KayitID = ? AND KullaniciID = ?",
-                      (kayit_id, session['user_id']))
-        kayit = cursor.fetchone()
-        
-        if kayit:
-            # Kaydı sil
-            cursor.execute("DELETE FROM GunlukBesinKayitlari WHERE KayitID = ? AND KullaniciID = ?",
-                          (kayit_id, session['user_id']))
+        try:
+            ok = _sp_besin_kayit_sil(conn, kayit_id, session['user_id'])
+            if not ok:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "DELETE FROM GunlukBesinKayitlari WHERE KayitID = ? AND KullaniciID = ?",
+                    (kayit_id, session['user_id'])
+                )
+                ok = cursor.rowcount > 0
             conn.commit()
             conn.close()
-            
-            log_action('BESIN_KAYIT_SIL', session['user_id'], f'Besin kaydı silindi: {kayit_id}')
-            
-            return jsonify({'success': True})
-    
+            if ok:
+                log_action('BESIN_KAYIT_SIL', session['user_id'], f'Besin kaydı silindi: {kayit_id}')
+                return jsonify({'success': True})
+        except Exception as e:
+            conn.rollback()
+            conn.close()
+            return jsonify({'error': str(e)}), 500
+
     return jsonify({'error': 'Hata oluştu'}), 500
 
 @app.route('/gunluk_takip')
@@ -584,14 +661,22 @@ def gunluk_takip():
         hedef = cursor.fetchone()
         hedef_kalori = float(hedef[0]) if hedef and hedef[0] else 2000
         
-        # Bugün alınan kalori
-        cursor.execute("""
-            SELECT SUM(ToplamKalori) as ToplamKalori
-            FROM GunlukKaloriKayitlari
-            WHERE KullaniciID = ? AND CAST(Tarih AS DATE) = CAST(GETDATE() AS DATE)
-        """, (user_id,))
-        alinan = cursor.fetchone()
-        alinan_kalori = float(alinan[0]) if alinan and alinan[0] else 0
+        # Bugün alınan kalori (VIEW)
+        alinan_kalori = 0
+        try:
+            cursor.execute("""
+                SELECT ToplamAlinanKalori FROM dbo.vw_KullaniciGunlukOzet
+                WHERE KullaniciID = ? AND Tarih = CAST(GETDATE() AS DATE)
+            """, (user_id,))
+            alinan = cursor.fetchone()
+            alinan_kalori = float(alinan[0]) if alinan and alinan[0] else 0
+        except Exception:
+            cursor.execute("""
+                SELECT SUM(ToplamKalori) FROM GunlukKaloriKayitlari
+                WHERE KullaniciID = ? AND CAST(Tarih AS DATE) = CAST(GETDATE() AS DATE)
+            """, (user_id,))
+            alinan = cursor.fetchone()
+            alinan_kalori = float(alinan[0]) if alinan and alinan[0] else 0
         
         # Bugünkü aktiviteler
         cursor.execute("""
@@ -950,6 +1035,285 @@ def profil_guncelle():
     except Exception as e:
         print(f"Genel profil güncelleme hatası: {e}")
         return jsonify({'error': 'Bir hata oluştu'}), 500
+
+@app.route('/diyet_listesi')
+@login_required
+def diyet_listesi():
+    if not kullanici_yetkisi_var('DIYET_YONET'):
+        return render_template('error.html', error='Diyet listesi yetkiniz bulunmuyor.')
+
+    user_id = session['user_id']
+    conn = get_db_connection()
+    if not conn:
+        return render_template('error.html', error='Veritabanı bağlantı hatası!')
+
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT dl.DiyetID, dl.ListeAdi, dl.Aciklama,
+                   ISNULL(SUM(dod.Kalori), 0) AS ToplamKalori,
+                   COUNT(dod.DetayID) AS OgunSayisi
+            FROM DiyetListeleri dl
+            LEFT JOIN DiyetOgunDetaylari dod ON dl.DiyetID = dod.DiyetID
+            WHERE dl.KullaniciID = ?
+            GROUP BY dl.DiyetID, dl.ListeAdi, dl.Aciklama, dl.OlusturmaTarihi
+            ORDER BY dl.OlusturmaTarihi DESC
+        """, (user_id,))
+        diyet_listeleri = [{
+            'diyet_id': row[0],
+            'liste_adi': row[1],
+            'aciklama': row[2] or '',
+            'toplam_kalori': float(row[3]),
+            'ogun_sayisi': int(row[4])
+        } for row in cursor.fetchall()]
+        conn.close()
+        return render_template('diyet_listesi.html', diyet_listeleri=diyet_listeleri)
+    except Exception as e:
+        if conn:
+            conn.close()
+        return render_template('error.html', error=f'Diyet listeleri yüklenemedi: {e}')
+
+
+@app.route('/diyet/<int:diyet_id>')
+@login_required
+def diyet_detay(diyet_id):
+    if not kullanici_yetkisi_var('DIYET_YONET'):
+        return render_template('error.html', error='Diyet listesi yetkiniz bulunmuyor.')
+
+    user_id = session['user_id']
+    conn = get_db_connection()
+    if not conn:
+        return render_template('error.html', error='Veritabanı bağlantı hatası!')
+
+    ogunler = [
+        ('Kahvaltı', 'Kahvalti'),
+        ('Öğle Yemeği', 'Ogle'),
+        ('Akşam Yemeği', 'Aksam'),
+        ('Ara Öğün', 'AraOgun'),
+    ]
+
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT DiyetID, ListeAdi, Aciklama FROM DiyetListeleri
+            WHERE DiyetID = ? AND KullaniciID = ?
+        """, (diyet_id, user_id))
+        row = cursor.fetchone()
+        if not row:
+            conn.close()
+            return render_template('error.html', error='Diyet listesi bulunamadı.')
+
+        liste = {'diyet_id': row[0], 'liste_adi': row[1], 'aciklama': row[2] or ''}
+
+        cursor.execute("""
+            SELECT DetayID, OgunTipi, BesinAdi, Gram, Kalori
+            FROM DiyetOgunDetaylari WHERE DiyetID = ?
+            ORDER BY OgunTipi, SiraNo
+        """, (diyet_id,))
+
+        ogun_gruplari = {k: [] for _, k in ogunler}
+        ogun_toplamlari = {k: 0 for _, k in ogunler}
+        toplam_kalori = 0
+        for d in cursor.fetchall():
+            ogun_gruplari.setdefault(d[1], []).append({
+                'detay_id': d[0],
+                'besin_adi': d[2],
+                'gram': float(d[3]),
+                'kalori': float(d[4]),
+            })
+            ogun_toplamlari[d[1]] = ogun_toplamlari.get(d[1], 0) + float(d[4])
+            toplam_kalori += float(d[4])
+
+        conn.close()
+        return render_template(
+            'diyet_detay.html',
+            liste=liste,
+            ogunler=ogunler,
+            ogun_gruplari=ogun_gruplari,
+            ogun_toplamlari=ogun_toplamlari,
+            toplam_kalori=toplam_kalori,
+        )
+    except Exception as e:
+        if conn:
+            conn.close()
+        return render_template('error.html', error=str(e))
+
+
+@app.route('/api/diyet_listesi_olustur', methods=['POST'])
+def api_diyet_listesi_olustur():
+    if 'user_id' not in session:
+        return jsonify({'error': 'Giriş yapılmamış'}), 401
+    if not kullanici_yetkisi_var('DIYET_YONET'):
+        return jsonify({'error': 'Yetkisiz'}), 403
+
+    data = request.json or {}
+    liste_adi = (data.get('liste_adi') or '').strip()
+    aciklama = (data.get('aciklama') or '').strip() or None
+    if not liste_adi:
+        return jsonify({'error': 'Liste adı gerekli'}), 400
+
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'error': 'Veritabanı hatası'}), 500
+
+    try:
+        cursor = conn.cursor()
+        try:
+            row = cursor.execute("""
+                DECLARE @DiyetID INT;
+                EXEC dbo.sp_DiyetListesiOlustur @KullaniciID=?, @ListeAdi=?, @Aciklama=?,
+                    @DiyetID=@DiyetID OUTPUT;
+                SELECT @DiyetID;
+            """, (session['user_id'], liste_adi, aciklama)).fetchone()
+            diyet_id = int(row[0]) if row else None
+        except pyodbc.Error:
+            cursor.execute("""
+                INSERT INTO DiyetListeleri (KullaniciID, ListeAdi, Aciklama)
+                OUTPUT INSERTED.DiyetID VALUES (?, ?, ?)
+            """, (session['user_id'], liste_adi, aciklama))
+            diyet_id = cursor.fetchone()[0]
+
+        conn.commit()
+        conn.close()
+        log_action('DIYET_OLUSTUR', session['user_id'], f'Diyet listesi: {liste_adi}')
+        return jsonify({'success': True, 'diyet_id': diyet_id})
+    except Exception as e:
+        conn.rollback()
+        conn.close()
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/diyet_listesi_sil', methods=['POST'])
+def api_diyet_listesi_sil():
+    if 'user_id' not in session:
+        return jsonify({'error': 'Giriş yapılmamış'}), 401
+    diyet_id = request.json.get('diyet_id')
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'error': 'Veritabanı hatası'}), 500
+    try:
+        cursor = conn.cursor()
+        try:
+            cursor.execute("""
+                DECLARE @Basarili BIT;
+                EXEC dbo.sp_DiyetListesiSil @DiyetID=?, @KullaniciID=?, @Basarili=@Basarili OUTPUT;
+            """, (diyet_id, session['user_id']))
+        except pyodbc.Error:
+            cursor.execute(
+                "DELETE FROM DiyetListeleri WHERE DiyetID = ? AND KullaniciID = ?",
+                (diyet_id, session['user_id'])
+            )
+        conn.commit()
+        conn.close()
+        return jsonify({'success': True})
+    except Exception as e:
+        conn.rollback()
+        conn.close()
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/diyet_ogun_ekle', methods=['POST'])
+def api_diyet_ogun_ekle():
+    if 'user_id' not in session:
+        return jsonify({'error': 'Giriş yapılmamış'}), 401
+    data = request.json or {}
+    diyet_id = data.get('diyet_id')
+    ogun_tipi = data.get('ogun_tipi')
+    besin_adi = (data.get('besin_adi') or '').strip()
+    gram = float(data.get('gram', 0))
+    besin_id = data.get('besin_id')
+    kalori = data.get('kalori')
+
+    if not diyet_id or not ogun_tipi or not besin_adi or gram <= 0:
+        return jsonify({'error': 'Eksik veya geçersiz veri'}), 400
+
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'error': 'Veritabanı hatası'}), 500
+
+    try:
+        cursor = conn.cursor()
+        try:
+            cursor.execute("""
+                DECLARE @DetayID INT;
+                EXEC dbo.sp_DiyetOgunEkle
+                    @DiyetID=?, @KullaniciID=?, @OgunTipi=?, @BesinID=?,
+                    @BesinAdi=?, @Gram=?, @Kalori=?, @DetayID=@DetayID OUTPUT;
+            """, (
+                diyet_id, session['user_id'], ogun_tipi, besin_id,
+                besin_adi, gram, kalori
+            ))
+        except pyodbc.Error:
+            if besin_id and kalori is None:
+                k = cursor.execute(
+                    "SELECT dbo.fn_KaloriHesapla(?, ?)", (besin_id, gram)
+                ).fetchone()
+                kalori = float(k[0]) if k else 0
+            elif kalori is None:
+                kalori = 0
+            cursor.execute("""
+                INSERT INTO DiyetOgunDetaylari (DiyetID, OgunTipi, BesinID, BesinAdi, Gram, Kalori)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (diyet_id, ogun_tipi, besin_id, besin_adi, gram, kalori))
+        conn.commit()
+        conn.close()
+        return jsonify({'success': True})
+    except Exception as e:
+        conn.rollback()
+        conn.close()
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/diyet_ogun_sil', methods=['POST'])
+def api_diyet_ogun_sil():
+    if 'user_id' not in session:
+        return jsonify({'error': 'Giriş yapılmamış'}), 401
+    detay_id = request.json.get('detay_id')
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'error': 'Veritabanı hatası'}), 500
+    try:
+        cursor = conn.cursor()
+        try:
+            cursor.execute("""
+                DECLARE @Basarili BIT;
+                EXEC dbo.sp_DiyetOgunDetaySil @DetayID=?, @KullaniciID=?, @Basarili=@Basarili OUTPUT;
+            """, (detay_id, session['user_id']))
+        except pyodbc.Error:
+            cursor.execute("""
+                DELETE d FROM DiyetOgunDetaylari d
+                INNER JOIN DiyetListeleri dl ON d.DiyetID = dl.DiyetID
+                WHERE d.DetayID = ? AND dl.KullaniciID = ?
+            """, (detay_id, session['user_id']))
+        conn.commit()
+        conn.close()
+        return jsonify({'success': True})
+    except Exception as e:
+        conn.rollback()
+        conn.close()
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/admin')
+@admin_required
+def admin_panel():
+    conn = get_db_connection()
+    if not conn:
+        return render_template('error.html', error='Veritabanı bağlantı hatası!')
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT k.KullaniciID, k.KullaniciAdi, k.Mail, r.RolAdi, k.KayitTarihi
+        FROM Kullanicilar k
+        LEFT JOIN Roller r ON k.RolID = r.RolID
+        ORDER BY k.KayitTarihi DESC
+    """)
+    kullanicilar = [{
+        'id': r[0], 'kullanici_adi': r[1], 'mail': r[2],
+        'rol': r[3] or 'Kullanici', 'kayit': r[4]
+    } for r in cursor.fetchall()]
+    conn.close()
+    return render_template('admin.html', kullanicilar=kullanicilar)
+
 
 @app.route('/logout')
 def logout():

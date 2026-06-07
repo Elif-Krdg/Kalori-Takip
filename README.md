@@ -12,6 +12,7 @@ Python Flask tabanlı web uygulaması ile günlük kalori takibi yapabileceğini
 - ✅ Haftalık kalori ve aktivite grafikleri
 - ✅ Profil bilgileri güncelleme
 - ✅ Modern ve kullanıcı dostu arayüz
+- ✅ Kişisel diyet listesi oluşturabilme
 
 ## 🛠️ Teknolojiler
 
@@ -85,6 +86,7 @@ Proje 12 tablo içermektedir:
 - **Besinler** (`/besinler`) - Besin ekleme ve takibi
 - **Günlük Takip** (`/gunluk_takip`) - Kalori ve aktivite takibi
 - **Profil** (`/profil`) - Profil bilgileri güncelleme
+- **Diyet Listem** (`/diyet_listesi`) - Diyet oluşturabilme
 
 ## 🔐 Güvenlik
 
